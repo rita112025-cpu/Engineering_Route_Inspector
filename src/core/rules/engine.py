@@ -14,7 +14,7 @@ from core.models.entities import GeometryEntity
 from core.models.results import EvidenceChunk, RuleResult
 from core.spatial.index import GridIndex
 from . import predicate as P
-from .schema import MEASUREMENT_ZH, UNITS_TO_MM, describe_requirement
+from .schema import MEASUREMENT_ZH, UNITS_TO_MM, applicability_level, describe_requirement
 
 EPS = 1e-6
 WITHIN_MEASUREMENTS = {"distance", "minimum_distance", "horizontal_clearance"}
@@ -114,6 +114,7 @@ class RuleEvaluator:
         self._eligible: dict[tuple, tuple] = {}
         self.unit_mm = UNITS_TO_MM.get(self.unit, 1.0)
         self.mzh = MEASUREMENT_ZH.get(self.m, self.m)
+        self.not_applicable: str | None = None   # which object group was empty ("subject" / "target" / "zone")
 
     # -- unit helpers -------------------------------------------------
     def to_rule_units(self, drawing_len: float) -> float:
@@ -181,6 +182,17 @@ class RuleEvaluator:
         return f"調整設計使其符合「{describe_requirement(self.rule)}」。"
 
     # -- evaluation -----------------------------------------------------
+    def _empty_group(self, group: str, subject: GeometryEntity | None = None) -> RuleResult | None:
+        """Handle an empty object group: ``optional`` -> the rule does not apply (None, recorded in
+        ``not_applicable``); ``required`` -> the caller reports UNKNOWN with the returned result."""
+        if applicability_level(self.rule, group) == "optional":
+            self.not_applicable = group
+            return None
+        return self.result("UNKNOWN", subject, (), None, subject.center() if subject else None,
+                           f"圖面中沒有符合規則 {group} 條件的物件，無法判定。",
+                           f"Insufficient evidence：找不到{ {'subject': '檢查對象', 'target': '目標物件', 'zone': '區域圖元'}[group] }",
+                           {"unknown_kind": f"no_{group}"})
+
     def evaluate(self) -> list[RuleResult]:
         m = self.m
         if m in ("entity_count", "entity_exists"):
@@ -215,21 +227,21 @@ class RuleEvaluator:
         supported = [e for e in selected if e.kind == "polyline" and e.segments()]
         unsupported = [e for e in selected if e not in supported]
         if not selected:
-            return [self.result("UNKNOWN", None, (), None, None,
-                                "找不到連通性規則指定的圖元，無法判定路徑是否連續。",
-                                "Insufficient evidence：圖面沒有符合 subject selector 的圖元")]
+            res = self._empty_group("subject")
+            return [res] if res else []
         if unsupported:
             subject = unsupported[0]
             return [self.result(
                 "UNKNOWN", subject, (), None, subject.center(),
                 "選取範圍包含目前無法進行端點連通分析的圖元。",
                 f"Unsupported geometry：{subject.entity_type} 沒有可用的 polyline endpoints",
-                {"unsupported_handles": [e.handle for e in unsupported[:200]]})]
+                {"unsupported_handles": [e.handle for e in unsupported[:200]], "unknown_kind": "unsupported_geometry"})]
         if len(supported) == 1:
             subject = supported[0]
             return [self.result("UNKNOWN", subject, (), None, subject.center(),
                                 "只有一個路徑圖元，沒有其他線段可供驗證連通性。",
-                                "Insufficient evidence：至少需要兩個 polyline 圖元")]
+                                "Insufficient evidence：至少需要兩個 polyline 圖元",
+                                {"unknown_kind": "too_few_entities"})]
 
         tolerance = float(self.rule["snap_tolerance_mm"]) / self.ctx.unit_to_mm
         parent = list(range(len(supported)))
@@ -288,7 +300,11 @@ class RuleEvaluator:
 
     def eval_single(self) -> list[RuleResult]:
         out = []
-        for s in _selects(self.rule["subject"], self.ctx):
+        subjects = _selects(self.rule["subject"], self.ctx)
+        if not subjects:
+            res = self._empty_group("subject")
+            return [res] if res else []
+        for s in subjects:
             self._check()
             if self.m == "length":
                 v = self.to_rule_units(s.length())
@@ -299,7 +315,8 @@ class RuleEvaluator:
             if v is None:
                 out.append(self.result("UNKNOWN", s, (), None, s.center(),
                                        f"{label(s)} 沒有可量測的方向（例如圓形或單點），無法判定{self.mzh}。",
-                                       "Insufficient evidence：物件不具備此量測所需的幾何資訊"))
+                                       "Insufficient evidence：物件不具備此量測所需的幾何資訊",
+                                       {"unknown_kind": "unsupported_geometry"}))
                 continue
             status = self.classify_value(v)
             unit = "°" if self.unit == "deg" else f" {self.unit}"
@@ -318,12 +335,19 @@ class RuleEvaluator:
         zones = [z for z in _selects(self.rule["zone"], ctx) if z.closed]
         zone_ids = {id(z) for z in zones}
         out = []
-        for s in _selects(self.rule["subject"], ctx):
+        subjects = _selects(self.rule["subject"], ctx)
+        if not subjects:
+            res = self._empty_group("subject")
+            return [res] if res else []
+        if not zones and applicability_level(self.rule, "zone") == "optional":
+            self.not_applicable = "zone"
+            return []
+        for s in subjects:
             self._check()
             if not zones:
                 out.append(self.result("UNKNOWN", s, (), None, s.center(),
                                        f"圖面中找不到符合「{P.describe(self.rule['zone'])}」的封閉區域，無法判定 {label(s)} 是否在區域內。",
-                                       "Insufficient evidence：找不到區域圖元"))
+                                       "Insufficient evidence：找不到區域圖元", {"unknown_kind": "no_zone"}))
                 continue
             touched, inside_any = [], False
             for idx in ctx.index.query(s.bbox):
@@ -426,6 +450,12 @@ class RuleEvaluator:
         allow_text = P.explicitly_mentions_text(target_pred)
         target_flag = [((e.is_geometric or allow_text) and P.match_entity(target_pred, e)) for e in ctx.entities]
         any_target = any(target_flag)
+        if not subjects:
+            res = self._empty_group("subject")
+            return [res] if res else []
+        if not any_target and applicability_level(rule, "target") == "optional":
+            self.not_applicable = "target"
+            return []
         pair_filter = rule.get("pair_filter") or None
         radius = self._search_radius()
         quant = rule.get("quantifier", "all")
@@ -446,7 +476,7 @@ class RuleEvaluator:
                 out.append(self.result(
                     "UNKNOWN", s, (), None, s.center(),
                     f"圖面中沒有符合「{P.describe(target_pred)}」的物件，無法判定 {label(s)}。",
-                    "Insufficient evidence：找不到目標物件"))
+                    "Insufficient evidence：找不到目標物件", {"unknown_kind": "no_target"}))
                 continue
             sid = ctx.pos[id(s)]
             if within_mode:
@@ -477,6 +507,8 @@ class RuleEvaluator:
         r = self.result(status, s, [t] if t is not None else [], v,
                         dr.midpoint if dr is not None else s.center(), msg,
                         why, {"closest_points": [list(dr.point_a), list(dr.point_b)] if dr else None})
+        if status == "UNKNOWN":
+            r.details["unknown_kind"] = "no_elevation"
         if status != "PASS":
             r.fix = self.fix_text(v, label(s), label(t) if t is not None else "")
         return r
@@ -655,6 +687,8 @@ def evidence_number_problem(rule: dict, evidence: EvidenceChunk) -> str:
 def apply_confidence(results: list[RuleResult], rule: dict, evidence: EvidenceChunk | None,
                      ctx: RuleContext) -> None:
     mismatch = evidence_number_problem(rule, evidence) if evidence is not None else ""
+    review = rule.get("review") or {}
+    reviewed = review.get("applicability") == "confirmed" and review.get("requirement") == "confirmed"
     for r in results:
         reasons = []
         if evidence is not None:
@@ -672,7 +706,9 @@ def apply_confidence(results: list[RuleResult], rule: dict, evidence: EvidenceCh
                 reasons.append("圖面未宣告單位（$INSUNITS），以 mm 推定")
             r.confidence = "CONFIRMED" if not reasons else "INFERRED"
             if not reasons:
-                if r.measurement in NUMERIC_VALUE_MEASUREMENTS:
+                if reviewed:
+                    reasons.append("規則的適用對象與要求已由人工確認")
+                elif r.measurement in NUMERIC_VALUE_MEASUREMENTS:
                     reasons.append("規範原文含相同的數值與單位（比較方向與適用對象仍需人工確認）")
                 else:
                     reasons.append("已連結規範原文（此類規則沒有數值可與原文比對；適用對象與方向仍需人工確認）")
@@ -688,10 +724,16 @@ def resolve_evidence(rule: dict, ctx: RuleContext) -> EvidenceChunk | None:
     return None
 
 
-def evaluate_rule(rule: dict, ctx: RuleContext) -> list[RuleResult]:
-    results = RuleEvaluator(rule, ctx).evaluate()
+def evaluate_rule_ex(rule: dict, ctx: RuleContext) -> tuple[list[RuleResult], str | None]:
+    """Results plus the empty object group ("subject"/"target"/"zone") that made the rule not apply, if any."""
+    ev = RuleEvaluator(rule, ctx)
+    results = ev.evaluate()
     apply_confidence(results, rule, resolve_evidence(rule, ctx), ctx)
-    return results
+    return results, ev.not_applicable
+
+
+def evaluate_rule(rule: dict, ctx: RuleContext) -> list[RuleResult]:
+    return evaluate_rule_ex(rule, ctx)[0]
 
 
 def build_context(entities: Sequence[GeometryEntity], **kw) -> RuleContext:

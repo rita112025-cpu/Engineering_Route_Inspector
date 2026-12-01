@@ -154,7 +154,7 @@ def test_analysis_end_to_end(live, project):
     assert run["status"] == "completed" and run["progress"] == 1
     assert run["summary"]["counts"] == {"FAIL": 1, "WARNING": 1, "PASS": 1, "UNKNOWN": 1}
     assert run["summary"]["coverage"] == {
-        "loaded": 1, "applicable": 1, "evaluated": 1, "skipped": 0,
+        "loaded": 1, "applicable": 1, "evaluated": 1, "skipped": 0, "not_applicable": 0, "in_scope": 1,
         "passed": 0, "failed": 1, "warning": 0, "undetermined": 0, "percent": 100.0,
     }
     assert run["stage_label"] == "完成" and run["summary"]["comparison"] is None

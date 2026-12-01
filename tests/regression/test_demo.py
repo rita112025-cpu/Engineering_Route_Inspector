@@ -41,7 +41,7 @@ def test_demo_result_is_exactly_what_was_designed(live):
     assert run["status"] == "completed", run
     assert run["summary"]["counts"] == {"FAIL": 6, "WARNING": 1, "PASS": 26, "UNKNOWN": 2}
     assert run["summary"]["coverage"] == {
-        "loaded": 5, "applicable": 5, "evaluated": 5, "skipped": 0,
+        "loaded": 5, "applicable": 5, "evaluated": 5, "skipped": 0, "not_applicable": 0, "in_scope": 5,
         "passed": 0, "failed": 5, "warning": 0, "undetermined": 0, "percent": 100.0,
     }
     items = live.http.get(f"/api/runs/{run['id']}/issues", params={"limit": 200, "sort": "rule"}).json()["items"]
