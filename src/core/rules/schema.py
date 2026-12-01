@@ -20,8 +20,14 @@ Rule::
     "evidence_id": "EV-...", "evidence_ref": {"document": "spec.txt", "quote": "300 mm"},
     "source": {"document": "Appendix C", "section": "4.2", "page": 12,
                "clause": "4.2.1", "evidence_id": "EV-..."},
-    "fix_hint": "...", "description": "...", "enabled": true
+    "fix_hint": "...", "description": "...", "enabled": true,
+    "applicability": {"target": "required" | "optional", "zone": ..., "subject": ...},
+    "review": {"applicability": "confirmed", "requirement": "confirmed", "by": "user", "at": "2026-10-15"}
   }
+
+``applicability`` says what an empty object group means: ``optional`` = the rule does not apply to this drawing,
+``required`` = the group has to exist, otherwise the result is UNKNOWN. Defaults keep the pre-existing behaviour:
+subject optional, target and zone required.
 """
 from __future__ import annotations
 
@@ -52,6 +58,11 @@ MEASUREMENT_ZH = {
     "angle": "角度", "off_axis_angle": "偏離正交角度", "entity_count": "物件數量",
     "entity_exists": "指定物件存在", "connectivity": "路徑連通性",
 }
+
+APPLICABILITY_LEVELS = {"optional", "required"}
+APPLICABILITY_DEFAULTS = {"subject": "optional", "target": "required", "zone": "required"}
+REVIEW_STATES = {"confirmed", "unconfirmed"}
+UNKNOWN_KINDS = ("no_elevation", "unsupported_geometry", "too_few_entities", "no_target", "no_zone", "no_subject")
 
 DISTANCE_MEASUREMENTS = {"distance", "minimum_distance", "horizontal_clearance", "vertical_clearance"}
 
@@ -164,6 +175,8 @@ def normalize_rule(raw: dict[str, Any]) -> dict[str, Any]:
             P.validate(r["pair_filter"], "pair")
     except P.PredicateError as exc:
         errs.append(f"{label}: {exc}")
+    errs.extend(_check_applicability(label, r, m))
+    errs.extend(_check_review(label, r))
     if r.get("evidence_id") is not None and not isinstance(r["evidence_id"], str):
         errs.append(f"{label}: evidence_id 必須是文字")
     source = r.get("source")
@@ -196,6 +209,48 @@ def normalize_rule(raw: dict[str, Any]) -> dict[str, Any]:
     if errs:
         raise RuleError(errs)
     return r
+
+
+def applicability_level(rule: dict, group: str) -> str:
+    return (rule.get("applicability") or {}).get(group, APPLICABILITY_DEFAULTS[group])
+
+
+def _check_applicability(label: str, r: dict, m: str | None) -> list[str]:
+    app = r.get("applicability")
+    if app is None:
+        return []
+    if not isinstance(app, dict):
+        return [f"{label}: applicability 必須是物件"]
+    errs = []
+    allowed = {"subject"} | ({"target"} if m in PAIR_MEASUREMENTS else set()) | ({"zone"} if m in ZONE_MEASUREMENTS else set())
+    for key, level in app.items():
+        if key not in APPLICABILITY_DEFAULTS:
+            errs.append(f"{label}: applicability 含有未知欄位 {key!r}")
+        elif m is not None and key not in allowed:
+            errs.append(f"{label}: 此檢查方式沒有 {key}，不能設定 applicability.{key}")
+        elif level == "prohibited":
+            errs.append(f"{label}: applicability.{key} 不支援 prohibited；請改用 entity_count == 0")
+        elif not isinstance(level, str) or level not in APPLICABILITY_LEVELS:
+            errs.append(f"{label}: applicability.{key} 只能是 optional 或 required")
+    return errs
+
+
+def _check_review(label: str, r: dict) -> list[str]:
+    rev = r.get("review")
+    if rev is None:
+        return []
+    if not isinstance(rev, dict):
+        return [f"{label}: review 必須是物件"]
+    errs = []
+    for key in set(rev) - {"applicability", "requirement", "by", "at"}:
+        errs.append(f"{label}: review 含有未知欄位 {key!r}")
+    for key in ("applicability", "requirement"):
+        if key in rev and (not isinstance(rev[key], str) or rev[key] not in REVIEW_STATES):
+            errs.append(f"{label}: review.{key} 只能是 confirmed 或 unconfirmed")
+    for key in ("by", "at"):
+        if key in rev and not isinstance(rev[key], str):
+            errs.append(f"{label}: review.{key} 必須是文字")
+    return errs
 
 
 def normalize_ruleset(raw: dict[str, Any]) -> dict[str, Any]:

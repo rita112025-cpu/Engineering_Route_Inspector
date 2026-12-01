@@ -16,7 +16,7 @@ from core.geometry.primitives import expand_bbox
 from core.models.entities import GeometryEntity
 from core.models.results import EvidenceChunk, RuleResult
 from core.rules import predicate as P
-from core.rules.engine import Cancelled, RuleContext, evaluate_rule
+from core.rules.engine import Cancelled, RuleContext, evaluate_rule_ex
 from core.spatial.index import build_index
 from .issues import assign_ids
 
@@ -168,15 +168,17 @@ def run_analysis(entities: list[GeometryEntity], ruleset: dict, *, drawing_key: 
         rt = time.perf_counter()
         where = f"{rule['id']}（第 {n + 1}/{len(rules)} 條）"
         progress("rules", 0.35 + 0.45 * n / max(1, len(rules)), where)   # names the rule if it hangs
-        rr = evaluate_rule(rule, ctx)
+        rr, empty_group = evaluate_rule_ex(rule, ctx)
         results.extend(rr)
         c = Counter(r.status for r in rr)
         outcome = next((s for s in ("FAIL", "WARNING", "UNKNOWN", "PASS") if c[s]), None)
         rule_stats.append({"rule_id": rule["id"], "name": rule["name"], "severity": rule["severity"],
                            "measurement": rule["measurement"],
                            "FAIL": c["FAIL"], "WARNING": c["WARNING"], "PASS": c["PASS"], "UNKNOWN": c["UNKNOWN"],
-                           "execution": "evaluated" if rr else "skipped", "outcome": outcome,
-                           "skip_reason": "no matching subject entities" if not rr else None,
+                           "execution": "evaluated" if rr else ("not_applicable" if empty_group else "skipped"),
+                           "outcome": outcome,
+                           "skip_reason": f"no matching {empty_group or 'subject'} entities" if not rr else None,
+                           "not_applicable_group": empty_group,
                            "seconds": round(time.perf_counter() - rt, 4),
                            "evidence_id": rr[0].evidence_id if rr else None})
         progress("rules", 0.35 + 0.45 * (n + 1) / max(1, len(rules)), where)
@@ -205,9 +207,13 @@ def run_analysis(entities: list[GeometryEntity], ruleset: dict, *, drawing_key: 
     evaluated = sum(s["execution"] == "evaluated" for s in rule_stats)
     outcomes = Counter(s["outcome"] for s in rule_stats if s["outcome"])
     applicable = len(rules)
+    not_applicable = sum(s["execution"] == "not_applicable" for s in rule_stats)
     coverage = {
         "loaded": len(loaded_rules), "applicable": applicable, "evaluated": evaluated,
         "skipped": applicable - evaluated,
+        # "applicable" keeps its historical meaning (enabled rules); these two separate out the rules whose
+        # selected object group is empty in this drawing
+        "not_applicable": not_applicable, "in_scope": applicable - not_applicable,
         "passed": outcomes["PASS"], "failed": outcomes["FAIL"],
         "warning": outcomes["WARNING"], "undetermined": outcomes["UNKNOWN"],
         "percent": round(100.0 * evaluated / applicable, 1) if applicable else 0.0,
