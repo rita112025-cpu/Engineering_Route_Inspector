@@ -688,7 +688,12 @@ def apply_confidence(results: list[RuleResult], rule: dict, evidence: EvidenceCh
                      ctx: RuleContext) -> None:
     mismatch = evidence_number_problem(rule, evidence) if evidence is not None else ""
     review = rule.get("review") or {}
-    reviewed = review.get("applicability") == "confirmed" and review.get("requirement") == "confirmed"
+    objects_ok, requirement_ok = (review.get(k) == "confirmed" for k in ("applicability", "requirement"))
+    half = ""                                     # one of the two was confirmed: say which one is still open
+    if objects_ok and not requirement_ok:
+        half = "適用對象已由人工確認，要求（檢查類型、比較方向與數值）尚未人工確認"
+    elif requirement_ok and not objects_ok:
+        half = "要求已由人工確認，適用對象尚未人工確認"
     for r in results:
         reasons = []
         if evidence is not None:
@@ -705,13 +710,17 @@ def apply_confidence(results: list[RuleResult], rule: dict, evidence: EvidenceCh
                                                           "intersection", "inside_zone", "outside_zone"):
                 reasons.append("圖面未宣告單位（$INSUNITS），以 mm 推定")
             r.confidence = "CONFIRMED" if not reasons else "INFERRED"
-            if not reasons:
-                if reviewed:
+            if reasons:
+                if half:
+                    reasons.append(half)
+            else:
+                if objects_ok and requirement_ok:
                     reasons.append("規則的適用對象與要求已由人工確認")
                 elif r.measurement in NUMERIC_VALUE_MEASUREMENTS:
-                    reasons.append("規範原文含相同的數值與單位（比較方向與適用對象仍需人工確認）")
+                    reasons.append(f"規範原文含相同的數值與單位（{half or '比較方向與適用對象仍需人工確認'}）")
                 else:
-                    reasons.append("已連結規範原文（此類規則沒有數值可與原文比對；適用對象與方向仍需人工確認）")
+                    reasons.append("已連結規範原文（此類規則沒有數值可與原文比對；"
+                                   f"{half or '適用對象與方向仍需人工確認'}）")
         r.details["confidence_reasons"] = reasons
 
 

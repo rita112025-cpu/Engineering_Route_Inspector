@@ -2,7 +2,10 @@
 
 狀態：已實作（未提交）。四個待決定事項的結論：`target`／`zone` 預設 `required`、`subject` 預設 `optional`；
 覆蓋率 `applicable` 保留舊意義，另增 `not_applicable` 與 `in_scope`；不開放 `prohibited`（用 `entity_count == 0`）；
-`review` 只由規範擷取流程寫入（使用者確認的候選規則），介面不編輯。
+`review` 只由規範擷取流程寫入（使用者處理過的候選規則），介面不編輯。
+`review` 的兩項分開判斷：規則需要的每一組物件都由使用者指定時，`applicability` 才是 `confirmed`；介面目前沒有確認整條要求的動作，
+所以 `requirement` 一律是 `unconfirmed`（補單位、選方向、接受、選衝突數值都只回答一個問題）。
+不適用的規則列在結果畫面、Markdown 與 HTML 報告；舊紀錄沒有 `not_applicable` 欄位時顯示「未區分」。
 實作與本文不同處：`required` 的物件群為空時，結果是 `UNKNOWN`（`no_subject`／`no_target`／`no_zone`），不是 `FAIL`。
 
 ## 目的
@@ -111,7 +114,7 @@ evaluated     applicable 中有產生結果的規則
 "review": {"applicability": "confirmed", "requirement": "confirmed", "by": "user", "at": "2026-10-15"}
 ```
 
-`apply_confidence` 依此決定是否仍附註「適用對象與方向仍需人工確認」。規範擷取確認候選規則時（`validator`）一併寫入。
+`apply_confidence` 依此決定是否仍附註「適用對象與方向仍需人工確認」。只確認其中一項時，說明會寫出尚未確認的另一項。規範擷取（`validator`）依使用者實際處理過的項目寫入。
 
 ## 相容性
 

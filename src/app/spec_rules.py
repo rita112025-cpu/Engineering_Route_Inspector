@@ -258,7 +258,9 @@ def build_rule(v: CandidateView, taken: set[str]) -> dict:
     rule["evidence_ref"] = {"document": v.raw.document, "quote": v.raw.sentence}
     rule["origin"] = {"type": ORIGIN, "candidate_id": v.id}
     if v.confirmed_by == "user":                  # an automatic pass is not a person's review
-        rule["review"] = {"applicability": "confirmed", "requirement": "confirmed", "by": "user"}
+        rule["review"] = dict(v.review)
+        if "confirmed" in v.review.values():
+            rule["review"]["by"] = "user"
     return rule
 
 

@@ -10,6 +10,9 @@ from persistence.db import utcnow
 from persistence.repo import Repo
 
 STATUS_ORDER = ("FAIL", "WARNING", "UNKNOWN", "PASS")
+# which object group of a rule was empty in the drawing (rule_stats.not_applicable_group)
+EMPTY_GROUP_ZH = {"subject": "檢查對象", "target": "目標物件", "zone": "區域"}
+NOT_APPLICABLE_HINT = "圖面中找不到符合條件的物件，請確認圖層或系統名稱是否正確，或本圖確實不含此項目"
 BASELINE_ZH = {"NEW": "新增", "CHANGED": "有變化", "UNCHANGED": "未變", None: "", "": ""}
 
 
@@ -52,6 +55,21 @@ class Report:
         if self.coverage_complete:
             return "規則覆蓋率僅以本次已載入且適用的規則計算；未建模或未載入的工程要求不在本次判定範圍。"
         return "本次分析僅覆蓋部分工程規則，不代表整體工程設計合格。"
+
+    @property
+    def not_applicable_rules(self) -> list[dict]:
+        """[{"id", "name", "group"}] of the rules whose object group is empty in this drawing (none for older runs)."""
+        return [{"id": s["rule_id"], "name": s["name"],
+                 "group": EMPTY_GROUP_ZH.get(s.get("not_applicable_group"), "未記錄")}
+                for s in self.summary.get("rule_stats", []) if s.get("execution") == "not_applicable"]
+
+    @property
+    def unexecuted(self) -> dict[str, int | None]:
+        """``skipped`` split in two without counting a rule twice. Runs stored before the split was recorded have
+        ``notApplicable`` None: their rules that did not apply are still among ``other``."""
+        c = self.coverage
+        na = c.get("not_applicable")
+        return {"notApplicable": na, "other": c.get("skipped", 0) - (na or 0)}
 
     def issues_by_status(self, *statuses: str) -> list[dict]:
         return [i for i in self.issues if i["status"] in statuses]

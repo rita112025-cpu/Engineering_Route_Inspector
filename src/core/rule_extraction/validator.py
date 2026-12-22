@@ -304,6 +304,10 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
         if slot in overrides:
             problems = [p for p in problems if p != SLOT_MISSING[slot]]
             by_user = True
+    # Only picking every object the rule needs confirms what it applies to. Nothing confirms the requirement as a whole:
+    # unit, direction, axis, tolerance, "accept" and the choice between conflicting values each answer one question.
+    if slots and all(s in overrides for s in slots):
+        v.review["applicability"] = "confirmed"
     if "AMBIGUOUS_PARTIES" in problems and all(s in overrides for s in slots):
         problems.remove("AMBIGUOUS_PARTIES")
     if "INHERITED_PARTIES" in problems and decision.get("accept"):

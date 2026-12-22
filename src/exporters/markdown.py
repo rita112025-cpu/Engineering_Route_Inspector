@@ -1,7 +1,7 @@
 """Markdown report."""
 from __future__ import annotations
 
-from .report import BASELINE_ZH, Report, confidence_zh, measurement_zh, status_zh
+from .report import BASELINE_ZH, NOT_APPLICABLE_HINT, Report, confidence_zh, measurement_zh, status_zh
 
 MAX_DETAIL_ISSUES = 500   # non-PASS issues written in full; the rest are counted and the cut is stated
 
@@ -34,14 +34,24 @@ def render_markdown(report: Report) -> bytes:
 
     cov = report.coverage
     w("## 分析狀態與規則覆蓋率\n")
-    w("| 已載入規則 | 適用規則 | 已執行 | 未執行 | 覆蓋率 |\n|---:|---:|---:|---:|---:|")
+    un = report.unexecuted
+    na = "未區分" if un["notApplicable"] is None else un["notApplicable"]
+    w("| 已載入規則 | 已啟用規則 | 已執行 | 不適用 | 其他未執行 | 覆蓋率 |\n|---:|---:|---:|---:|---:|---:|")
     w(f"| {cov.get('loaded', 0)} | {cov.get('applicable', 0)} | {cov.get('evaluated', 0)} | "
-      f"{cov.get('skipped', 0)} | {cov.get('percent', 0):g}% |\n")
+      f"{na} | {un['other']} | {cov.get('percent', 0):g}% |\n")
     w("| 規則合格 | 規則不合格 | 規則警告 | 規則無法判定 |\n|---:|---:|---:|---:|")
     w(f"| {cov.get('passed', 0)} | {cov.get('failed', 0)} | {cov.get('warning', 0)} | "
       f"{cov.get('undetermined', 0)} |\n")
     if report.coverage_notice:
         w(f"> 注意：{report.coverage_notice}\n")
+
+    if report.not_applicable_rules:
+        w("## 不適用的規則\n")
+        w(f"> {NOT_APPLICABLE_HINT}。\n")
+        w("| 規則 ID | 名稱 | 空的物件組 |\n|---|---|---|")
+        for n in report.not_applicable_rules:
+            w(f"| {esc(n['id'])} | {esc(n['name'])} | {esc(n['group'])} |")
+        w("")
 
     w("## 結果總覽\n")
     w("| 不合格 | 警告 | 無法判定 | 合格 |\n|---:|---:|---:|---:|")
@@ -64,6 +74,9 @@ def render_markdown(report: Report) -> bytes:
     w("## 規則統計\n")
     w("| 規則 | 不合格 | 警告 | 無法判定 | 合格 |\n|---|---:|---:|---:|---:|")
     for s in report.summary.get("rule_stats", []):
+        if s.get("execution") == "not_applicable":          # four zeros would read as "checked, nothing found"
+            w(f"| {esc(s['rule_id'])} {esc(s['name'])}（不適用） | — | — | — | — |")
+            continue
         w(f"| {esc(s['rule_id'])} {esc(s['name'])} | {s['FAIL']} | {s['WARNING']} | {s['UNKNOWN']} | {s['PASS']} |")
     w("")
 
