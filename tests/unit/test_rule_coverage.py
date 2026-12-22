@@ -74,6 +74,7 @@ def test_coverage_loaded_applicable_evaluated_skipped(ef):
     rules += [_exists(f"D{i}", enabled=False) for i in range(2)]
     out = run_analysis([ef.line("A", (0, 0), (10, 0))], {"systems": [], "rules": rules}, drawing_key="x")
     assert out.coverage == {"loaded": 10, "applicable": 8, "evaluated": 5, "skipped": 3,
+                            "not_applicable": 3, "in_scope": 5,
                             "passed": 5, "failed": 0, "warning": 0, "undetermined": 0,
                             "percent": 62.5}
 

@@ -391,7 +391,7 @@ async function loadResults() {
   $("#results-tools").hidden = false;
   $("#export-bar").hidden = false;
   renderChips(run.summary.counts);
-  renderCoverage(run.summary.coverage);
+  renderCoverage(run.summary.coverage, run.summary.rule_stats);
   renderBaseline(run.summary.comparison);
   const markers = api.get(`/api/runs/${run.id}/issues?status=FAIL,WARNING,UNKNOWN&limit=5000`);
   const [, all] = await Promise.all([loadIssues(true), markers]);
@@ -416,20 +416,32 @@ function renderChips(counts) {
   }
 }
 
-function renderCoverage(c) {
+const EMPTY_GROUP_ZH = { subject: "檢查對象", target: "目標物件", zone: "區域" };
+
+function renderCoverage(c, stats) {
   const box = $("#coverage-summary");
   if (!c) { box.hidden = true; return; }
   box.hidden = false;
   const complete = c.applicable > 0 && c.evaluated === c.applicable;
   box.classList.toggle("warn", !complete);
   clear(box);
+  // "skipped" includes the rules that do not apply; runs stored before that was recorded cannot be split
+  const skipped = c.not_applicable == null ? `未執行 ${c.skipped}` + (c.skipped ? "（這筆紀錄未區分是否為不適用）" : "")
+    : `不適用 ${c.not_applicable}、其他未執行 ${c.skipped - c.not_applicable}`;
   box.append(el("strong", {}, `規則覆蓋率 ${c.percent}%`),
-    document.createTextNode(`已載入 ${c.loaded}、適用 ${c.applicable}、已執行 ${c.evaluated}、未執行 ${c.skipped}。`),
+    document.createTextNode(`已載入 ${c.loaded}、已啟用 ${c.applicable}、已執行 ${c.evaluated}、${skipped}。`),
     document.createElement("br"),
     document.createTextNode(`規則結果：不合格 ${c.failed}、警告 ${c.warning}、無法判定 ${c.undetermined}、合格 ${c.passed}。`));
   box.append(document.createElement("br"), document.createTextNode(complete
     ? "規則覆蓋率僅以本次已載入且適用的規則計算；未建模或未載入的工程要求不在本次判定範圍。"
     : "本次分析僅覆蓋部分工程規則，不代表整體工程設計合格。"));
+  const na = (stats ?? []).filter((s) => s.execution === "not_applicable");
+  if (na.length) {
+    box.append(el("div", { class: "na-rules" }, el("strong", {}, "不適用的規則"),
+      "圖面中找不到符合條件的物件，請確認圖層或系統名稱是否正確，或本圖確實不含此項目。",
+      el("ul", {}, na.map((s) => el("li", {},
+        `${s.rule_id} ${s.name}：${EMPTY_GROUP_ZH[s.not_applicable_group] ?? "未記錄的物件組"}是空的`)))));
+  }
 }
 
 function renderBaseline(cmp) {

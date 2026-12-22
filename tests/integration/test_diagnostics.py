@@ -96,15 +96,17 @@ def _clean_env(src: str) -> dict:
 
 def test_cli_diagnose_exit_codes(tmp_path, live):
     src = str(Path(__file__).resolve().parents[2] / "src")
+    # the messages are Chinese: without this a non-CJK console code page (cp1252 on CI) prints "?"
+    env = {**_clean_env(src), "PYTHONIOENCODING": "utf-8"}
     ok = subprocess.run([sys.executable, "-m", "app", "--diagnose", "--json", "--data-dir", str(live.config.data_dir)],
-                        capture_output=True, text=True, env=_clean_env(src), timeout=60)
+                        capture_output=True, encoding="utf-8", env=env, timeout=60)
     assert ok.returncode == 0, ok.stderr
     assert json.loads(ok.stdout)["healthy"] is True
     bad = subprocess.run([sys.executable, "-m", "app", "--diagnose", "--data-dir", str(tmp_path / "missing")],
-                         capture_output=True, text=True, env=_clean_env(src), timeout=60)
+                         capture_output=True, encoding="utf-8", env=env, timeout=60)
     assert bad.returncode == 1 and "[問題] 資料資料夾存在" in bad.stdout and "有項目需要注意" in bad.stdout
     text = subprocess.run([sys.executable, "-m", "app", "--diagnose", "--data-dir", str(live.config.data_dir)],
-                          capture_output=True, text=True, env=_clean_env(src), timeout=60)
+                          capture_output=True, encoding="utf-8", env=env, timeout=60)
     assert text.returncode == 0 and "結果：一切正常" in text.stdout and "[正常] 資料庫完整性" in text.stdout
 
 

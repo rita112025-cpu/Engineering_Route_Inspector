@@ -10,7 +10,7 @@ import hashlib
 import html
 import json
 
-from .report import BASELINE_ZH, Report, confidence_zh, measurement_zh, status_zh
+from .report import BASELINE_ZH, NOT_APPLICABLE_HINT, Report, confidence_zh, measurement_zh, status_zh
 
 MAX_SVG_ENTITIES = 20000
 MAX_PASS_ROWS = 300
@@ -95,7 +95,8 @@ def render_html(report: Report, entities: list[dict]) -> bytes:
     data = {
         "colors": STATUS_COLOR, "viewBox": viewbox, "issues": payload_issues,
         "counts": {k: c.get(k, 0) for k in ("FAIL", "WARNING", "UNKNOWN", "PASS")},
-        "coverage": report.coverage,
+        "coverage": report.coverage, "unexecuted": report.unexecuted,
+        "notApplicable": {"hint": NOT_APPLICABLE_HINT, "rules": report.not_applicable_rules},
     }
     meta_rows = [
         ("專案", report.project["name"]), ("圖面", report.drawing["logical_name"]),
@@ -133,6 +134,8 @@ table.meta td{word-break:break-all}
 .cards{display:flex;gap:10px;flex-wrap:wrap;padding:12px 20px}
 .card{border:1px solid var(--line);border-radius:6px;padding:8px 14px;min-width:96px;background:var(--panel)}
 .card b{display:block;font-size:22px}.card.FAIL b{color:var(--fail)}.card.WARNING b{color:var(--warn)}.card.UNKNOWN b{color:var(--unk)}.card.PASS b{color:var(--pass)}
+.na{margin:0 20px 12px;padding:8px 14px;border:1px solid var(--warn);border-radius:6px}.na h2{margin:0;font-size:15px}.na p{margin:4px 0}
+.na ul{margin:0;padding-left:20px;word-break:break-word}
 main{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:14px;padding:0 20px 24px}
 @media (max-width:900px){main{grid-template-columns:1fr}}
 .toolbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
@@ -156,6 +159,7 @@ svg .inv{stroke-width:2;opacity:1}svg .mk{stroke-width:2;vector-effect:non-scali
 <body>
 <header><h1>__TITLE__</h1><table class="meta">__META__</table>__NOTES__</header>
 <div class="cards" id="cards"></div>
+<section class="na" id="na" hidden></section>
 <main>
 <section>
 <div class="toolbar" id="filters"></div>
@@ -179,6 +183,11 @@ function el(tag,attrs,text){var e=document.createElement(tag);if(attrs)for(var k
 var cards=document.getElementById("cards");
 var cv=el("div",{"class":"card"});cv.appendChild(el("b",null,String(D.coverage.percent||0)+"%"));cv.appendChild(document.createTextNode("規則覆蓋率 "+String(D.coverage.evaluated||0)+" / "+String(D.coverage.applicable||0)));cards.appendChild(cv);
 var cr=el("div",{"class":"card"});cr.appendChild(el("b",null,String(D.coverage.evaluated||0)));cr.appendChild(document.createTextNode("規則結果 F "+String(D.coverage.failed||0)+" / W "+String(D.coverage.warning||0)+" / U "+String(D.coverage.undetermined||0)+" / P "+String(D.coverage.passed||0)));cards.appendChild(cr);
+var un=D.unexecuted,cu=el("div",{"class":"card"});cu.appendChild(el("b",null,String((un.notApplicable||0)+un.other)));
+cu.appendChild(document.createTextNode(un.notApplicable==null?"未執行（未區分不適用）":"未執行：不適用 "+un.notApplicable+" / 其他 "+un.other));cards.appendChild(cu);
+if(D.notApplicable.rules.length){var na=document.getElementById("na"),nl=el("ul");na.hidden=false;
+  na.appendChild(el("h2",null,"不適用的規則（"+D.notApplicable.rules.length+"）"));na.appendChild(el("p",null,D.notApplicable.hint+"。"));
+  D.notApplicable.rules.forEach(function(r){nl.appendChild(el("li",null,r.id+" "+r.name+"：空的物件組是「"+r.group+"」"));});na.appendChild(nl);}
 ["FAIL","WARNING","UNKNOWN","PASS"].forEach(function(s){var c=el("div",{"class":"card "+s});c.appendChild(el("b",null,String(D.counts[s])));c.appendChild(document.createTextNode(ZH[s]));cards.appendChild(c);});
 var filters=document.getElementById("filters");
 ["FAIL","WARNING","UNKNOWN","PASS"].forEach(function(s){var b=el("button",{type:"button","aria-pressed":String(active[s])},ZH[s]);b.onclick=function(){active[s]=!active[s];b.setAttribute("aria-pressed",String(active[s]));render();};filters.appendChild(b);});

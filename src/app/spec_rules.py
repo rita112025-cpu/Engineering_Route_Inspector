@@ -257,6 +257,10 @@ def build_rule(v: CandidateView, taken: set[str]) -> dict:
     rule = templates.build_rule(v.template_id, params, taken)
     rule["evidence_ref"] = {"document": v.raw.document, "quote": v.raw.sentence}
     rule["origin"] = {"type": ORIGIN, "candidate_id": v.id}
+    if v.confirmed_by == "user":                  # an automatic pass is not a person's review
+        rule["review"] = dict(v.review)
+        if "confirmed" in v.review.values():
+            rule["review"]["by"] = "user"
     return rule
 
 

@@ -140,6 +140,8 @@ class CandidateView:
     decision: dict = field(default_factory=dict)
     enabled: bool = False
     confirmed_by: str | None = None          # "auto" | "user"
+    # what a person really confirmed, for the rule's ``review``; "confirmed_by" only says that a person answered something
+    review: dict = field(default_factory=lambda: {"applicability": "unconfirmed", "requirement": "unconfirmed"})
     conflict_group: str | None = None
     conflict_with: list[str] = field(default_factory=list)
     conflict_options: list[dict] = field(default_factory=list)

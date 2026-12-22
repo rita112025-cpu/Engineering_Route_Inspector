@@ -112,6 +112,7 @@ progress { width: 100%; height: 14px; }
 .coverage-summary { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); font-size: 13px; }
 .coverage-summary.warn { border-color: var(--warn); background: var(--warn-bg); }
 .coverage-summary strong { margin-right: 8px; }
+.na-rules { margin-top: 6px; } .na-rules ul { margin: 4px 0 0; padding-left: 20px; max-height: 160px; overflow: auto; overflow-wrap: anywhere; }
 .results-tools { display: flex; gap: 6px; margin-top: 8px; }
 .results-tools input { flex: 1; min-width: 0; }
 .issue-list { flex: 1; min-height: 120px; overflow: auto; }

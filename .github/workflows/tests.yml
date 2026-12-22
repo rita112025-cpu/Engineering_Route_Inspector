@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [feature/engineering-route-inspector]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The launcher tests run start-ui.bat, which uses .\.venv and would otherwise
+      # build it during the test and exceed the test's timeout.
+      - name: Create .venv and install dependencies
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install -r requirements-dev.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item requirements.txt .venv\requirements.installed
+      - name: Run tests
+        run: .venv\Scripts\python -m pytest -rs -m "not browser and not performance"
