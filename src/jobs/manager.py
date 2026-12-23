@@ -28,6 +28,7 @@ from persistence.repo import Repo
 
 SRC_DIR = Path(__file__).resolve().parents[1]
 CANCEL_GRACE_SECONDS = 5.0
+KILL_WAIT_SECONDS = 10.0        # upper limit for a stopped worker to disappear
 POLL_SECONDS = 0.25
 DEFAULT_RUN_TIMEOUT = 1800.0   # seconds; last line of defence against a run that never ends
 DEFAULT_PROGRESS_TIMEOUT = 600.0   # seconds without any progress record, even though the process is alive
@@ -57,14 +58,38 @@ class Tracked:
         return -1
 
     def kill(self) -> None:
-        try:
-            if self.popen is not None:
+        """Stop the worker and wait (at most KILL_WAIT_SECONDS) until it is gone.
+
+        In a Windows virtual environment python.exe is a launcher and the analysis runs in its
+        child, which ends slightly later than the launcher: wait for that process as well.
+        """
+        deadline = time.monotonic() + KILL_WAIT_SECONDS
+        workers = [self.proc] if self.popen is None and self.proc is not None else []
+        if self.popen is not None:
+            workers = _descendants(self.popen.pid)      # they cannot be found once the parent is gone
+            try:
                 self.popen.kill()
-                self.popen.wait(timeout=10)
-            elif self.proc is not None:
-                self.proc.kill()
-        except Exception:  # noqa: BLE001
-            pass
+                self.popen.wait(timeout=KILL_WAIT_SECONDS)
+            except Exception:  # noqa: BLE001
+                pass
+        for p in workers:
+            try:
+                p.kill()
+            except Exception:  # noqa: BLE001 - usually already gone
+                pass
+        for p in workers:
+            try:
+                p.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except Exception:  # noqa: BLE001 - already gone, or still there after the time limit
+                pass
+
+
+def _descendants(pid: int) -> list:
+    try:
+        import psutil
+        return psutil.Process(pid).children(recursive=True)
+    except Exception:  # noqa: BLE001 - psutil missing or process gone
+        return []
 
 
 def _log_tail(path: Path | None, limit: int = 3000) -> str:
