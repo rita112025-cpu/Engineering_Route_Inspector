@@ -140,7 +140,7 @@ function card(c) {
   const node = el("article", { class: `rv-card ${c.status} bucket-${c.bucket}`, dataset: { id: c.id, status: c.status, bucket: c.bucket } },
     el("div", { class: "rv-head" },
       el("span", { class: `rv-badge ${c.status}` }, en), el("span", { class: "rv-zh" }, zh),
-      c.confirmed_by === "user" ? el("span", { class: "rv-note" }, "已由你確認") : null,
+      c.confirmed_by === "user" ? el("span", { class: "rv-note" }, `由你確認的項目：${c.answered.join("、")}`) : null,
       c.severity === "WARNING" && c.status === "CONFIRMED" ? el("span", { class: "rv-note" }, "不符合＝警告") : null,
       c.bucket === "off" ? el("span", { class: "rv-note" }, c.status === "CONFLICTING" ? "已選擇另一個數值" : "已停用") : null));
   if (c.status === "NOT_ENFORCEABLE") {
