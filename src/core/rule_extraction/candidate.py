@@ -46,6 +46,13 @@ PROBLEM_LABELS = {
     "UNIT_MISMATCH": "單位與這類規則不符",
 }
 
+# What a person answered about a candidate: code -> label shown in the review screen
+ANSWER_LABELS = {
+    "axis": "水平或垂直", "operator": "比較方向", "unit": "單位", "tolerance": "容許偏差",
+    "subject": "檢查對象", "target": "附近物件", "zone": "區域",
+    "inherited": "沿用前一個子句的對象", "wording": "以警告處理", "value": "採用的數值",
+}
+
 
 @dataclass
 class RawCandidate:
@@ -140,6 +147,7 @@ class CandidateView:
     decision: dict = field(default_factory=dict)
     enabled: bool = False
     confirmed_by: str | None = None          # "auto" | "user"
+    answered: list[str] = field(default_factory=list)       # ANSWER_LABELS codes: the answers that took effect
     # what a person really confirmed, for the rule's ``review``; "confirmed_by" only says that a person answered something
     review: dict = field(default_factory=lambda: {"applicability": "unconfirmed", "requirement": "unconfirmed"})
     conflict_group: str | None = None

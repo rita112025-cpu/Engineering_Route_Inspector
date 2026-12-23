@@ -11,8 +11,8 @@ import math
 from typing import Any
 
 from core.rule_extraction import validator as V
-from core.rule_extraction.candidate import (CONFIRMED, CONFLICTING, NEEDS_REVIEW, NOT_ENFORCEABLE, CandidateView,
-                                            norm_text)
+from core.rule_extraction.candidate import (ANSWER_LABELS, CONFIRMED, CONFLICTING, NEEDS_REVIEW, NOT_ENFORCEABLE,
+                                            CandidateView, norm_text)
 from core.rules.schema import UNITS_TO_MM, RuleError, normalize_ruleset
 from exporters.report import evidence_ref_text
 from persistence.repo import Repo
@@ -100,6 +100,7 @@ def candidate_json(v: CandidateView) -> dict:
     title = (f"「{names[0]}」{mark}「{names[1]}」" if len(names) == 2 else f"「{names[0]}」" if names else
              "（沒有可擷取的規則）")
     return {"id": v.id, "status": v.status, "bucket": v.bucket, "enabled": v.enabled, "confirmed_by": v.confirmed_by,
+            "answered": [ANSWER_LABELS[k] for k in v.answered],
             "severity": v.severity, "title": title, "parties": parties, "requirement": v.requirement,
             "template_id": v.template_id, "measurement": v.measurement, "operator": v.operator, "value": v.value,
             "unit": v.unit, "value_text": raw.value_text, "modality": raw.modality, "missing": v.missing, "fix": v.fix,

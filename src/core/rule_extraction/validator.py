@@ -271,14 +271,13 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
     problems = list(raw.problems)
     template_id, measurement = raw.template_id, raw.measurement
     op, value, unit = raw.operator, raw.value, raw.unit
-    by_user = False
 
     # --- what a person supplied
     t_over = decision.get("template_id")
     if "UNSPECIFIED_AXIS" in problems and t_over in AXIS_TEMPLATES:
         template_id, measurement = t_over, AXIS_TEMPLATES[t_over]
         problems.remove("UNSPECIFIED_AXIS")
-        by_user = True
+        v.answered.append("axis")
     o_over = decision.get("operator")
     if o_over in (">=", "<=") and ("NO_DIRECTION" in problems or "BOTH_DIRECTIONS" in problems):
         want = {"clearance": ">=", "vertical_clearance": ">=", "max_length": "<=", "max_distance": "<=",
@@ -286,24 +285,24 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
         if want == o_over:                                  # a person may pick the direction, but only one the rule type can check
             op = o_over
             problems = [p for p in problems if p not in ("NO_DIRECTION", "BOTH_DIRECTIONS")]
-            by_user = True
+            v.answered.append("operator")
     u_over = decision.get("unit")
     if "NO_UNIT" in problems and u_over in UNITS_TO_MM and value is not None:
         value, unit = to_mm(value, u_over), "mm"
         problems.remove("NO_UNIT")
-        by_user = True
+        v.answered.append("unit")
     if "MISSING_TOLERANCE" in problems and isinstance(decision.get("value"), (int, float)) \
             and not isinstance(decision.get("value"), bool) and decision["value"] >= 0:
         value, unit = float(decision["value"]), "deg"
         problems.remove("MISSING_TOLERANCE")
-        by_user = True
+        v.answered.append("tolerance")
     overrides = {k: s for k, s in (decision.get("selectors") or {}).items() if valid_selector(s, ctx)}
 
     slots = SLOTS.get(template_id or "", ())
     for slot in slots:
         if slot in overrides:
             problems = [p for p in problems if p != SLOT_MISSING[slot]]
-            by_user = True
+            v.answered.append(slot)
     # Only picking every object the rule needs confirms what it applies to. Nothing confirms the requirement as a whole:
     # unit, direction, axis, tolerance, "accept" and the choice between conflicting values each answer one question.
     if slots and all(s in overrides for s in slots):
@@ -312,7 +311,7 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
         problems.remove("AMBIGUOUS_PARTIES")
     if "INHERITED_PARTIES" in problems and decision.get("accept"):
         problems.remove("INHERITED_PARTIES")
-        by_user = True
+        v.answered.append("inherited")
 
     # --- which drawing objects
     selectors: dict[str, dict | None] = {}
@@ -346,7 +345,7 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
     if SOFT_PROBLEMS & {"ADVISORY", "NO_MODAL"} & set(problems) and decision.get("accept"):
         problems = [p for p in problems if p not in ("ADVISORY", "NO_MODAL")]
         v.severity = "WARNING"
-        by_user = True
+        v.answered.append("wording")
         v.warnings.append("原文不是強制用語，依你的確認以「警告」處理。")
 
     v.problems = list(dict.fromkeys(problems))
@@ -358,7 +357,7 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
         v.requirement = v.requirement.replace("水平淨距", "淨距（水平或垂直未定）", 1)
     if not v.problems:
         v.status, v.bucket = CONFIRMED, "usable"
-        v.confirmed_by = "user" if by_user or v.severity == "WARNING" else "auto"
+        v.confirmed_by = "user" if v.answered else "auto"
         v.reason = "原文的檢查類型、比較方向、數值與單位都已讀出，對象也對應到圖面的系統／圖層。"
     else:
         v.reason = "需要人工確認：" + "；".join(m["label"] for m in v.missing)
@@ -435,6 +434,7 @@ def evaluate(records: list[dict], ctx: MappingContext, decisions: dict[str, dict
                 m.decision["chosen"] = True              # keeps its own status (CONFIRMED when everything else is known)
                 if m.status == CONFIRMED:
                     m.confirmed_by = "user"
+                    m.answered.append("value")
             elif has_chosen:
                 m.status, m.bucket = CONFLICTING, "off"
                 m.reason = "與其他規範的要求不同，你已選擇另一個數值。"
