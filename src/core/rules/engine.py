@@ -710,17 +710,17 @@ def apply_confidence(results: list[RuleResult], rule: dict, evidence: EvidenceCh
                                                           "intersection", "inside_zone", "outside_zone"):
                 reasons.append("圖面未宣告單位（$INSUNITS），以 mm 推定")
             r.confidence = "CONFIRMED" if not reasons else "INFERRED"
-            if reasons:
-                if half:
-                    reasons.append(half)
-            else:
-                if objects_ok and requirement_ok:
+            numeric = r.measurement in NUMERIC_VALUE_MEASUREMENTS
+            still_open = half or ("比較方向與適用對象仍需人工確認" if numeric else "適用對象與方向仍需人工確認")
+            if objects_ok and requirement_ok:
+                if not reasons:
                     reasons.append("規則的適用對象與要求已由人工確認")
-                elif r.measurement in NUMERIC_VALUE_MEASUREMENTS:
-                    reasons.append(f"規範原文含相同的數值與單位（{half or '比較方向與適用對象仍需人工確認'}）")
-                else:
-                    reasons.append("已連結規範原文（此類規則沒有數值可與原文比對；"
-                                   f"{half or '適用對象與方向仍需人工確認'}）")
+            elif reasons:
+                reasons.append(still_open)
+            elif numeric:
+                reasons.append(f"規範原文含相同的數值與單位（{still_open}）")
+            else:
+                reasons.append(f"已連結規範原文（此類規則沒有數值可與原文比對；{still_open}）")
         r.details["confidence_reasons"] = reasons
 
 
