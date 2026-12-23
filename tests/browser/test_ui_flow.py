@@ -90,7 +90,8 @@ def test_first_run_experience_end_to_end(loaded, tmp_path):
 
     build_clearance_rule(page)
     shot(page, "2-rules-saved")
-    assert page.is_enabled("#run-btn")
+    # the button follows the rules one request later than the summary text does
+    page.wait_for_function("() => !document.querySelector('#run-btn').disabled")
 
     # -- start the analysis
     page.click("#run-btn")
