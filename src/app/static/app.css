@@ -249,6 +249,8 @@ details.adv { margin-top: 16px; } details.adv summary { cursor: pointer; color: 
 .rv-evi q { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .rv-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .rv-fix { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
+.rv-confirm ul { margin: 2px 0 6px; padding-left: 26px; overflow-wrap: anywhere; }
+.rv-tick { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-weight: 600; }
 .rv-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
 .rv-option { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); }
 .rv-list .more { width: 100%; }

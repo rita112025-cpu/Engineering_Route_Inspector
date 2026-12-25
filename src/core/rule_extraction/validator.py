@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import json
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
@@ -303,10 +304,12 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
         if slot in overrides:
             problems = [p for p in problems if p != SLOT_MISSING[slot]]
             v.answered.append(slot)
-    # Only picking every object the rule needs confirms what it applies to. Nothing confirms the requirement as a whole:
-    # unit, direction, axis, tolerance, "accept" and the choice between conflicting values each answer one question.
+    # Picking every object the rule needs confirms what it applies to. The requirement is confirmed only by the explicit
+    # action (_apply_confirmation): unit, direction, axis, tolerance, "accept" and the choice between conflicting values
+    # each answer one question.
     if slots and all(s in overrides for s in slots):
         v.review["applicability"] = "confirmed"
+        v.picked = True
     if "AMBIGUOUS_PARTIES" in problems and all(s in overrides for s in slots):
         problems.remove("AMBIGUOUS_PARTIES")
     if "INHERITED_PARTIES" in problems and decision.get("accept"):
@@ -362,6 +365,35 @@ def _assess(cid: str, raw: RawCandidate, ctx: MappingContext, decision: dict, ev
     else:
         v.reason = "需要人工確認：" + "；".join(m["label"] for m in v.missing)
     return v
+
+
+# ---- confirming a rule against its sentence ----------------------------------------------------------------------------
+CONFIRM_PARTS = ("applicability", "requirement")
+
+
+def _fingerprint(*parts: Any) -> str:
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def _apply_confirmation(v: CandidateView, ctx: MappingContext) -> None:
+    """A confirmation is stored with a fingerprint of what the person saw and counts only while that is unchanged:
+    the layers each object maps to, or the sentence and everything that was read from it."""
+    selectors = {"subject": v.subject_selector, "target": v.target_selector, "zone": v.zone_selector}
+    slots = SLOTS.get(v.template_id or "", ())
+    v.object_layers = {s: sorted(selector_layers(selectors[s], ctx), key=str.casefold) for s in slots}
+    v.seen = {"applicability": _fingerprint([[s, selectors[s], v.object_layers[s]] for s in slots]),
+              "requirement": _fingerprint(v.raw.sentence, v.template_id, v.measurement, v.operator, fmt_num(v.value), v.unit,
+                                          v.severity)}
+    stored = v.decision.get("confirmed") or {}
+    for part in CONFIRM_PARTS:
+        if part not in stored:
+            continue
+        if stored[part] == v.seen[part]:
+            v.review[part] = "confirmed"
+            v.answered.append(part)
+            v.confirmed_by = "user"
+        elif v.review[part] != "confirmed":
+            v.stale.append(part)
 
 
 # ---- a set of candidates -----------------------------------------------------------------------------------------------
@@ -447,6 +479,8 @@ def evaluate(records: list[dict], ctx: MappingContext, decisions: dict[str, dict
         if off and v.status != NOT_ENFORCEABLE:
             v.bucket = "off"
         v.enabled = v.status == CONFIRMED and not off
+        if v.status == CONFIRMED:
+            _apply_confirmation(v, ctx)
     return views
 
 
