@@ -8,21 +8,23 @@ next to the rules a person wrote by hand, which it never touches.
 from __future__ import annotations
 
 import math
+from datetime import date
 from typing import Any
 
 from core.rule_extraction import validator as V
 from core.rule_extraction.candidate import (ANSWER_LABELS, CONFIRMED, CONFLICTING, NEEDS_REVIEW, NOT_ENFORCEABLE,
                                             CandidateView, norm_text)
-from core.rules.schema import UNITS_TO_MM, RuleError, normalize_ruleset
+from core.rules.schema import MEASUREMENT_ZH, UNITS_TO_MM, RuleError, normalize_ruleset
 from exporters.report import evidence_ref_text
 from persistence.repo import Repo
 from . import templates
-from .errors import bad_request, not_found
+from .errors import ApiError, bad_request, not_found
 
 ORIGIN = "spec-extraction"
 BUCKETS = ("usable", "review", "conflict", "not_enforceable", "off")
 SLOT_LABEL = {"subject": "檢查對象", "target": "附近物件", "zone": "區域"}
-PATCH_KEYS = {"disabled", "accept", "selectors", "template_id", "unit", "value", "operator", "choose", "reset"}
+PATCH_KEYS = {"disabled", "accept", "selectors", "template_id", "unit", "value", "operator", "choose", "reset", "confirm"}
+MAX_SHOWN_LAYERS = 20
 
 
 def is_spec_rule(rule: dict) -> bool:
@@ -86,6 +88,18 @@ def _evidence_view(raw, text: str | None = None) -> dict:
             "section": raw.section, "ref": evidence_ref_text(ev), "text": raw.sentence}
 
 
+def _confirm_view(v: CandidateView) -> dict | None:
+    """What the "confirm this rule" panel shows. ``seen`` goes back with the answer, so an outdated page cannot confirm."""
+    if not v.enabled:
+        return None
+    selectors = {"subject": v.subject_selector, "target": v.target_selector, "zone": v.zone_selector}
+    return {"parts": {p: {"confirmed": v.review[p] == "confirmed", "stale": p in v.stale, "seen": v.seen[p],
+                          "picked": p == "applicability" and v.picked} for p in V.CONFIRM_PARTS},
+            "check": MEASUREMENT_ZH.get(v.measurement, v.measurement),
+            "objects": [{"label": SLOT_LABEL[s], "name": V.selector_label(selectors[s]), "layers": layers[:MAX_SHOWN_LAYERS],
+                         "layer_count": len(layers)} for s, layers in v.object_layers.items()]}
+
+
 def candidate_json(v: CandidateView) -> dict:
     raw = v.raw
     parties = []
@@ -100,12 +114,12 @@ def candidate_json(v: CandidateView) -> dict:
     title = (f"「{names[0]}」{mark}「{names[1]}」" if len(names) == 2 else f"「{names[0]}」" if names else
              "（沒有可擷取的規則）")
     return {"id": v.id, "status": v.status, "bucket": v.bucket, "enabled": v.enabled, "confirmed_by": v.confirmed_by,
-            "answered": [ANSWER_LABELS[k] for k in v.answered],
+            "answered": [ANSWER_LABELS[k] for k in v.answered], "confirm": _confirm_view(v),
             "severity": v.severity, "title": title, "parties": parties, "requirement": v.requirement,
             "template_id": v.template_id, "measurement": v.measurement, "operator": v.operator, "value": v.value,
             "unit": v.unit, "value_text": raw.value_text, "modality": raw.modality, "missing": v.missing, "fix": v.fix,
             "reason": v.reason, "warnings": v.warnings, "evidence": _evidence_view(raw),
-            "duplicates": v.duplicates, "decision": {k: val for k, val in v.decision.items() if k != "chosen"},
+            "duplicates": v.duplicates, "decision": {k: d for k, d in v.decision.items() if k != "chosen" and (k != "confirmed" or d)},
             "conflict": ({"group": v.conflict_group, "options": v.conflict_options,
                           "chosen": bool(v.decision.get("chosen"))} if v.conflict_group else None)}
 
@@ -158,6 +172,27 @@ def _num(value: Any) -> float:
     return float(value)
 
 
+def _confirmed(view: CandidateView, body: Any) -> dict:
+    """The stored confirmation after ``body``: part -> the fingerprint the page showed, or null to take it back."""
+    if not isinstance(body, dict) or not body or set(body) - set(V.CONFIRM_PARTS):
+        raise bad_request("confirm 只能包含 applicability 與 requirement。")
+    if not view.enabled:
+        raise bad_request("只有可直接使用的規則可以確認；請先補齊缺少的項目、處理衝突或重新啟用。")
+    out = dict(view.decision.get("confirmed") or {})
+    for part, seen in body.items():
+        if seen is None:
+            out.pop(part, None)
+        elif not isinstance(seen, str):
+            raise bad_request("confirm 的內容必須是文字或 null。")
+        elif seen != view.seen[part]:
+            raise ApiError(409, "RULE_CHANGED", "這條規則的內容剛才已改變，沒有儲存確認。請重新核對。")
+        else:
+            out[part] = seen
+    if any(isinstance(s, str) for s in body.values()):
+        out["at"] = date.today().isoformat()
+    return out if any(p in out for p in V.CONFIRM_PARTS) else {}
+
+
 def patch_candidate(repo: Repo, pid: str, cid: str, body: Any) -> dict:
     if not isinstance(body, dict) or not body:
         raise bad_request("沒有要修改的內容。")
@@ -171,6 +206,14 @@ def patch_candidate(repo: Repo, pid: str, cid: str, body: Any) -> dict:
     sem = view.raw.semantic_key
     stored = next((r["decision"] for r in repo.spec.reviews(pid) if r["key"] == cid), {})
     new = {k: val for k, val in stored.items() if k != "chosen"}
+    if "confirm" in body:
+        if len(body) > 1:
+            raise bad_request("確認規則不能和其他修改一起送出。")
+        # the decisions in effect may come from an earlier version of the document: keep them next to the confirmation
+        new = {k: val for k, val in view.decision.items() if k not in ("chosen", "confirmed")}
+        confirmed = _confirmed(view, body["confirm"])
+        if confirmed:
+            new["confirmed"] = confirmed
     if body.get("reset"):
         new = {}
     for key in ("disabled", "accept"):
@@ -232,6 +275,9 @@ def patch_candidate(repo: Repo, pid: str, cid: str, body: Any) -> dict:
             raise bad_request("這條規則沒有與其他規範衝突，不需要選擇。")
         repo.spec.set_review(pid, view.conflict_group, None, {"chosen": sem} if body["choose"] else None)
         repo.audit("spec.choose", pid, {"candidate": cid, "group": view.conflict_group, "chosen": body["choose"]})
+    if not new and ("confirm" in body or body.get("reset")) and any(
+            r["semantic_key"] == sem and r["key"] != cid for r in repo.spec.reviews(pid)):
+        new = {"confirmed": {}}          # an empty answer of its own, or the one given before a rescan would apply again
     repo.spec.set_review(pid, cid, sem, new or None)
     repo.audit("spec.review", pid, {"candidate": cid, "keys": sorted(body)})
     views, _ = evaluate_project(repo, pid)
@@ -262,6 +308,8 @@ def build_rule(v: CandidateView, taken: set[str]) -> dict:
         rule["review"] = dict(v.review)
         if "confirmed" in v.review.values():
             rule["review"]["by"] = "user"
+        if any(p in v.answered for p in V.CONFIRM_PARTS):
+            rule["review"]["at"] = v.decision["confirmed"]["at"]
     return rule
 
 

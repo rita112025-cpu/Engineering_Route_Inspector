@@ -51,6 +51,7 @@ ANSWER_LABELS = {
     "axis": "水平或垂直", "operator": "比較方向", "unit": "單位", "tolerance": "容許偏差",
     "subject": "檢查對象", "target": "附近物件", "zone": "區域",
     "inherited": "沿用前一個子句的對象", "wording": "以警告處理", "value": "採用的數值",
+    "applicability": "適用對象", "requirement": "整條要求",
 }
 
 
@@ -150,6 +151,11 @@ class CandidateView:
     answered: list[str] = field(default_factory=list)       # ANSWER_LABELS codes: the answers that took effect
     # what a person really confirmed, for the rule's ``review``; "confirmed_by" only says that a person answered something
     review: dict = field(default_factory=lambda: {"applicability": "unconfirmed", "requirement": "unconfirmed"})
+    # confirming the rule against its sentence (CONFIRMED candidates only)
+    seen: dict[str, str] = field(default_factory=dict)      # part -> fingerprint of what there is to confirm now
+    stale: list[str] = field(default_factory=list)          # parts confirmed earlier whose content has changed since
+    picked: bool = False                                    # every object was picked by hand, which confirms them
+    object_layers: dict[str, list[str]] = field(default_factory=dict)
     conflict_group: str | None = None
     conflict_with: list[str] = field(default_factory=list)
     conflict_options: list[dict] = field(default_factory=list)

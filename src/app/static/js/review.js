@@ -70,6 +70,18 @@ async function decide(id, body, doneText) {
   } catch (e) { report(e); }
 }
 
+// ``seen`` identifies the content on the screen: the server refuses it when the rule has changed since.
+async function confirmRule(id, body) {
+  try {
+    await api.patch(`/api/projects/${R.project.id}/rule-candidates/${id}`, { confirm: body });
+    toast("已儲存確認。重新分析後，結果說明才會更新。");
+  } catch (e) {
+    report(e);
+    if (!(e instanceof ApiError && e.code === "RULE_CHANGED")) return;
+  }
+  await reload().catch(report);
+}
+
 // ---- layout --------------------------------------------------------------------------------------------------------
 function render() {
   renderTabs();
@@ -124,6 +136,45 @@ function evidenceBox(c, open) {
   return box;
 }
 
+const PART_LABEL = { applicability: "適用對象", requirement: "要求" };
+
+function confirmedNote(c) {
+  const parts = c.confirm?.parts;
+  if (parts?.applicability.confirmed && parts.requirement.confirmed) return "適用對象與要求已由你確認";
+  return c.confirmed_by === "user" ? `由你確認的項目：${c.answered.join("、")}` : "";
+}
+
+// The sentence next to what was read from it, with one box per part. Nothing is ticked in advance.
+function confirmBox(c) {
+  const { parts, objects, check } = c.confirm;
+  const tick = (part, text) => {
+    const p = parts[part];
+    const box = el("input", { type: "checkbox", dataset: { part } });
+    box.checked = p.confirmed;
+    box.disabled = p.picked;                              // picking every object by hand already confirms them
+    return el("label", { class: "rv-tick" }, box, text, p.picked ? el("span", { class: "rv-note" }, "（物件都由你親自指定）") : null);
+  };
+  const node = el("div", { class: "rv-evi rv-confirm", hidden: true },
+    el("div", { class: "rv-ref" }, `規範原文（${source(c)}）`), el("q", {}, c.evidence.text),
+    tick("applicability", "我已核對適用對象"),
+    el("ul", {}, objects.map((o) => el("li", {}, `${o.label}：${o.name}（圖層：${o.layers.join("、")}` +
+      `${o.layer_count > o.layers.length ? ` 等 ${o.layer_count} 個` : ""}）`))),
+    tick("requirement", "我已核對要求"),
+    el("ul", {}, el("li", {}, `檢查類型：${check}`), el("li", {}, `要求：${c.requirement}`),
+      el("li", {}, `不符合時：${c.severity === "WARNING" ? "警告" : "不合格"}`)));
+  const save = el("button", { type: "button", class: "btn small primary", dataset: { confirm: "save" }, onclick: () => {
+    const body = {};
+    for (const box of node.querySelectorAll("input[data-part]")) {
+      const p = parts[box.dataset.part];
+      if (!box.disabled && box.checked !== p.confirmed) body[box.dataset.part] = box.checked ? p.seen : null;
+    }
+    if (!Object.keys(body).length) { toast("沒有變更。"); return; }
+    confirmRule(c.id, body);
+  } }, "儲存確認");
+  node.append(save);
+  return node;
+}
+
 function toggleButton(box, label = "查看原文") {
   return el("button", { type: "button", class: "btn small", onclick: () => { box.hidden = !box.hidden; } }, label);
 }
@@ -140,7 +191,7 @@ function card(c) {
   const node = el("article", { class: `rv-card ${c.status} bucket-${c.bucket}`, dataset: { id: c.id, status: c.status, bucket: c.bucket } },
     el("div", { class: "rv-head" },
       el("span", { class: `rv-badge ${c.status}` }, en), el("span", { class: "rv-zh" }, zh),
-      c.confirmed_by === "user" ? el("span", { class: "rv-note" }, `由你確認的項目：${c.answered.join("、")}`) : null,
+      confirmedNote(c) ? el("span", { class: "rv-note" }, confirmedNote(c)) : null,
       c.severity === "WARNING" && c.status === "CONFIRMED" ? el("span", { class: "rv-note" }, "不符合＝警告") : null,
       c.bucket === "off" ? el("span", { class: "rv-note" }, c.status === "CONFLICTING" ? "已選擇另一個數值" : "已停用") : null));
   if (c.status === "NOT_ENFORCEABLE") {
@@ -158,9 +209,21 @@ function card(c) {
     node.append(el("div", { class: "rv-missing" }, "缺少：", el("ul", {}, c.missing.map((m) => el("li", {}, m.label)))));
   }
   for (const w of c.warnings ?? []) node.append(el("div", { class: "rv-note" }, w));
+  const stale = Object.keys(PART_LABEL).filter((p) => c.confirm?.parts[p].stale);
+  if (stale.length) {
+    node.append(el("div", { class: "rv-missing", dataset: { stale: stale.join(" ") } },
+      `內容在你確認後已改變，需重新確認：${stale.map((p) => PART_LABEL[p]).join("、")}`));
+  }
   node.append(evi);
   if (c.status === "NEEDS_REVIEW") fixControls(c, acts);
   acts.append(toggleButton(evi));
+  if (c.confirm) {
+    const box = confirmBox(c);
+    node.append(box);
+    const button = toggleButton(box, "確認這條規則");
+    button.dataset.confirm = "open";
+    acts.append(button);
+  }
   if (c.bucket === "off") {
     if (c.status === "CONFLICTING") {
       acts.append(el("button", { type: "button", class: "btn small", onclick: () => decide(c.id, { choose: true }, "已改選這個數值。") }, "改選這個數值"));
