@@ -279,16 +279,16 @@ def test_wording_changes_with_the_same_meaning_keep_the_key():
     assert k1 == k2
 
 
-# ---- prose that only mentions the words (found by reading real documents) ----------------------------------------------------------
+# ---- prose that only mentions the words (fictional names and numbers) ----------------------------------------------------------
 @pytest.mark.parametrize("text", [
-    "Layer E 之線索須先回查 Source／Derived Evidence 並驗證成功，始得進入 Findings。",
+    "Level X 之線索須先回查 Primary／Secondary Record 並驗證成功，始得進入 Results。",
     "### 判讀界線（不得逾越）",
-    "- 「SCADA／通訊設備 Room」為白板用語，**不得逕自等同於 TER／SER** 或任何既有機房代號。",
-    "任何線索須回查 Source／Derived Evidence 驗證成功後，始得進入 Findings。",
-    "FIND-015 關於 EQD-ESC-0007 表3-2 與 SoW V6「44 台」對應關係之部分不受影響，仍予保留。",
-    "（差額 2 件係路徑長度超過 260 字元之列舉限制，非檔案缺失；",
-    "原 11 欄位全數保留",
-    "Rack 21U 機架註記 → 機架 U 數第三值",
+    "- 「SCADA／通訊設備 Room」為草稿用語，**不得逕自等同於 RMA／RMB** 或任何既有機房代號。",
+    "任何線索須回查 Primary／Secondary Record 驗證成功後，始得進入 Results。",
+    "ITEM-901 關於 DEM-DOC-9001 表9-1 與 Doc V9「12 台」對應關係之部分不受影響，仍予保留。",
+    "（差額 5 件係路徑長度超過 180 字元之列舉限制，非檔案缺失；",
+    "原 17 欄位全數保留",
+    "Rack 18U 機架註記 → 機架 U 數第二值",
 ])
 def test_prose_that_only_mentions_the_words_yields_nothing(text):
     assert parse_sentence(text) == []
