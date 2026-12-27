@@ -1,8 +1,8 @@
 # 規則的「適用對象」與「要求」分離：設計說明
 
-狀態：已實作（未提交）。四個待決定事項的結論：`target`／`zone` 預設 `required`、`subject` 預設 `optional`；
+狀態：已實作。四個待決定事項的結論：`target`／`zone` 預設 `required`、`subject` 預設 `optional`；
 覆蓋率 `applicable` 保留舊意義，另增 `not_applicable` 與 `in_scope`；不開放 `prohibited`（用 `entity_count == 0`）；
-`review` 只由規範擷取流程寫入（使用者處理過的候選規則），介面不編輯。
+`review` 只由規範擷取流程寫入（使用者處理過的候選規則）；使用者在規則檢視畫面確認擷取的規則，手動規則的 `review` 沒有編輯介面。
 `review` 的兩項分開判斷：規則需要的每一組物件都由使用者指定，或使用者在規則檢視畫面勾選「適用對象」時，`applicability` 是 `confirmed`；
 `requirement` 只有使用者勾選「要求」才是 `confirmed`（補單位、選方向、接受、選衝突數值都只回答一個問題）。
 勾選時會一併儲存當時內容的指紋（適用對象：選取條件與對應的圖層；要求：原文、檢查類型、方向、數值、單位、嚴重度），

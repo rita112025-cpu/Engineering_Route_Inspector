@@ -71,10 +71,10 @@ async function decide(id, body, doneText) {
 }
 
 // ``seen`` identifies the content on the screen: the server refuses it when the rule has changed since.
-async function confirmRule(id, body) {
+async function confirmRule(id, body, done = "已儲存確認。重新分析後，結果說明才會更新。") {
   try {
     await api.patch(`/api/projects/${R.project.id}/rule-candidates/${id}`, { confirm: body });
-    toast("已儲存確認。重新分析後，結果說明才會更新。");
+    toast(done);
   } catch (e) {
     report(e);
     if (!(e instanceof ApiError && e.code === "RULE_CHANGED")) return;
@@ -156,22 +156,25 @@ function confirmBox(c) {
   };
   const node = el("div", { class: "rv-evi rv-confirm", hidden: true },
     el("div", { class: "rv-ref" }, `規範原文（${source(c)}）`), el("q", {}, c.evidence.text),
-    tick("applicability", "我已核對適用對象"),
+    tick("applicability", "對象正確"),
     el("ul", {}, objects.map((o) => el("li", {}, `${o.label}：${o.name}（圖層：${o.layers.join("、")}` +
       `${o.layer_count > o.layers.length ? ` 等 ${o.layer_count} 個` : ""}）`))),
-    tick("requirement", "我已核對要求"),
+    tick("requirement", "要求與原文相符"),
     el("ul", {}, el("li", {}, `檢查類型：${check}`), el("li", {}, `要求：${c.requirement}`),
       el("li", {}, `不符合時：${c.severity === "WARNING" ? "警告" : "不合格"}`)));
-  const save = el("button", { type: "button", class: "btn small primary", dataset: { confirm: "save" }, onclick: () => {
-    const body = {};
-    for (const box of node.querySelectorAll("input[data-part]")) {
-      const p = parts[box.dataset.part];
-      if (!box.disabled && box.checked !== p.confirmed) body[box.dataset.part] = box.checked ? p.seen : null;
-    }
-    if (!Object.keys(body).length) { toast("沒有變更。"); return; }
-    confirmRule(c.id, body);
-  } }, "儲存確認");
-  node.append(save);
+  const boxes = [...node.querySelectorAll("input[data-part]")].filter((box) => !box.disabled);
+  const changes = () => Object.fromEntries(boxes.filter((box) => box.checked !== parts[box.dataset.part].confirmed)
+    .map((box) => [box.dataset.part, box.checked ? parts[box.dataset.part].seen : null]));
+  const save = el("button", { type: "button", class: "btn small primary", dataset: { confirm: "save" },
+    onclick: () => confirmRule(c.id, changes()) }, "儲存確認");
+  // saving needs a tick and a change; taking everything back is the button next to it
+  const refresh = () => { save.disabled = !boxes.some((box) => box.checked) || !Object.keys(changes()).length; };
+  node.addEventListener("change", refresh);
+  refresh();
+  const given = boxes.map((box) => box.dataset.part).filter((part) => parts[part].confirmed);
+  node.append(el("div", { class: "rv-acts" }, save, given.length ? el("button", { type: "button", class: "btn small",
+    dataset: { confirm: "withdraw" }, onclick: () => confirmRule(c.id, Object.fromEntries(given.map((part) => [part, null])),
+      "已取消確認。重新分析後，結果說明才會更新。") }, "取消確認") : null));
   return node;
 }
 
@@ -212,7 +215,7 @@ function card(c) {
   const stale = Object.keys(PART_LABEL).filter((p) => c.confirm?.parts[p].stale);
   if (stale.length) {
     node.append(el("div", { class: "rv-missing", dataset: { stale: stale.join(" ") } },
-      `內容在你確認後已改變，需重新確認：${stale.map((p) => PART_LABEL[p]).join("、")}`));
+      `內容已變更，請重新確認：${stale.map((p) => PART_LABEL[p]).join("、")}`));
   }
   node.append(evi);
   if (c.status === "NEEDS_REVIEW") fixControls(c, acts);
