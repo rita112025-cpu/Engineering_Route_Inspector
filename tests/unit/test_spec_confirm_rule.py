@@ -137,3 +137,9 @@ def test_an_inferred_result_stays_inferred_and_keeps_its_reason(ef):
     reason = "圖面未宣告單位（$INSUNITS），以 mm 推定"
     assert before.details["confidence_reasons"] == [reason, "比較方向與適用對象仍需人工確認"]
     assert after.details["confidence_reasons"] == [reason]
+
+
+def test_a_single_source_keeps_the_fingerprint_it_had():
+    """Confirmations stored before several sources were compared must stay valid."""
+    v = one()
+    assert v.seen["requirement"] == validator._fingerprint(SENTENCE, v.template_id, v.measurement, v.operator, "300", "mm", "FAIL")

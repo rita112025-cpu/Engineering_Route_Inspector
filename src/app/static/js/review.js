@@ -146,7 +146,7 @@ function confirmedNote(c) {
 
 // The sentence next to what was read from it, with one box per part. Nothing is ticked in advance.
 function confirmBox(c) {
-  const { parts, objects, check } = c.confirm;
+  const { parts, objects, check, sources } = c.confirm;
   const tick = (part, text) => {
     const p = parts[part];
     const box = el("input", { type: "checkbox", dataset: { part } });
@@ -155,7 +155,8 @@ function confirmBox(c) {
     return el("label", { class: "rv-tick" }, box, text, p.picked ? el("span", { class: "rv-note" }, "（物件都由你親自指定）") : null);
   };
   const node = el("div", { class: "rv-evi rv-confirm", hidden: true },
-    el("div", { class: "rv-ref" }, `規範原文（${source(c)}）`), el("q", {}, c.evidence.text),
+    sources.length > 1 ? el("div", { class: "rv-ref" }, `這條要求有 ${sources.length} 種寫法，請全部核對：`) : null,
+    sources.map((s) => [el("div", { class: "rv-ref" }, `規範原文（${s.places.join("、")}）`), el("q", {}, s.text)]).flat(),
     tick("applicability", "對象正確"),
     el("ul", {}, objects.map((o) => el("li", {}, `${o.label}：${o.name}（圖層：${o.layers.join("、")}` +
       `${o.layer_count > o.layers.length ? ` 等 ${o.layer_count} 個` : ""}）`))),
