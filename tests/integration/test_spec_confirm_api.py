@@ -160,3 +160,82 @@ def test_the_same_requirement_in_another_document_needs_its_own_confirmation(liv
     scan(live, pid)
     other = by_text(candidates(live, pid), "水平淨距至少 300 mm")
     assert flags(other) == (True, False) and other["confirm"]["parts"]["requirement"]["stale"]
+
+
+# ---- one requirement, several sources --------------------------------------------------------------------------------
+OUTDOOR = "SCADA 線纜架與電力線纜架之水平淨距，於室外不得小於 300 mm。"
+NAMES = "SCADA-CABLE 與 POWER-CABLE 之水平淨距不得小於 300 mm。"                   # the objects in other words
+SAME = "SCADA 線纜架與電力線纜架之水平淨距不得小於 300 mm。"
+
+
+def usable(live, pid):
+    hits = [c for c in candidates(live, pid)["items"] if c["confirm"] and c["value"] == 300]
+    assert len(hits) == 1
+    return hits[0]
+
+
+def texts(c):
+    return [s["text"] for s in c["confirm"]["sources"]]
+
+
+def add_source(live, scanned, text, first):
+    """A second document with the requirement. Sources are read in the order of their import, so editing A.md (an
+    unrelated line) puts the new one first."""
+    write(scanned["specs"], "Z.md", text + "\n")
+    scan(live, scanned["pid"])
+    if first:
+        a = scanned["specs"] / "A.md"
+        write(scanned["specs"], "A.md", a.read_text(encoding="utf-8") + "\n新增一段無關的說明。\n")
+        scan(live, scanned["pid"])
+    assert (usable(live, scanned["pid"])["evidence"]["document"] == "Z.md") is first
+
+
+@pytest.mark.parametrize("other", [OUTDOOR, NAMES])
+@pytest.mark.parametrize("first", [False, True])
+def test_another_wording_is_shown_and_asks_again(live, scanned, first, other):
+    pid = scanned["pid"]
+    patch(live, pid, usable(live, pid), seen(usable(live, pid)))
+    add_source(live, scanned, other, first)
+    c = usable(live, pid)
+    assert sorted(texts(c)) == sorted([SAME, other]) and all(s["places"] for s in c["confirm"]["sources"])
+    assert flags(c) == (True, False) and c["confirm"]["parts"]["requirement"]["stale"] and c["enabled"]
+    patch(live, pid, c, seen(c))
+    assert flags(usable(live, pid)) == (True, True)
+    write(scanned["specs"], "Z.md", other.replace("不得小於", "，於室內不得小於") + "\n")
+    scan(live, pid)
+    assert flags(usable(live, pid)) == (True, False)
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_the_same_wording_elsewhere_keeps_the_confirmation(live, scanned, first):
+    pid = scanned["pid"]
+    patch(live, pid, usable(live, pid), seen(usable(live, pid)))
+    add_source(live, scanned, SAME, first)
+    c = usable(live, pid)
+    assert flags(c) == (True, True) and texts(c) == [SAME] and len(c["confirm"]["sources"][0]["places"]) == 2
+
+
+@pytest.mark.parametrize("extra", [OUTDOOR, NAMES, SAME])
+@pytest.mark.parametrize("back", [{"confirm": dict.fromkeys(PARTS)}, {"reset": True}])
+def test_taken_back_for_every_source(live, scanned, back, extra):
+    pid = scanned["pid"]
+    patch(live, pid, usable(live, pid), seen(usable(live, pid)))
+    add_source(live, scanned, extra, first=True)
+    assert flags(usable(live, pid))[0]                                      # known, whichever source comes first
+    patch(live, pid, usable(live, pid), back)
+    c = usable(live, pid)
+    assert flags(c) == (False, False) and not any(p["stale"] for p in c["confirm"]["parts"].values())
+    (scanned["specs"] / "Z.md").unlink()
+    scan(live, pid)
+    assert flags(usable(live, pid)) == (False, False)                      # not back when the first source is alone again
+
+
+def test_a_wording_that_is_gone_asks_again(live, scanned):
+    pid = scanned["pid"]
+    add_source(live, scanned, OUTDOOR, first=False)
+    patch(live, pid, usable(live, pid), seen(usable(live, pid)))
+    assert flags(usable(live, pid)) == (True, True)
+    (scanned["specs"] / "Z.md").unlink()
+    scan(live, pid)
+    c = usable(live, pid)
+    assert texts(c) == [SAME] and flags(c) == (True, False) and c["confirm"]["parts"]["requirement"]["stale"]

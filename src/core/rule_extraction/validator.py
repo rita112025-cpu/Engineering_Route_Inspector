@@ -377,13 +377,14 @@ def _fingerprint(*parts: Any) -> str:
 
 def _apply_confirmation(v: CandidateView, ctx: MappingContext) -> None:
     """A confirmation is stored with a fingerprint of what the person saw and counts only while that is unchanged:
-    the layers each object maps to, or the sentence and everything that was read from it."""
+    the layers each object maps to, or the wording of every source and everything that was read from it."""
     selectors = {"subject": v.subject_selector, "target": v.target_selector, "zone": v.zone_selector}
     slots = SLOTS.get(v.template_id or "", ())
     v.object_layers = {s: sorted(selector_layers(selectors[s], ctx), key=str.casefold) for s in slots}
+    wordings = sorted({v.raw.sentence, *(d["text"] for d in v.duplicates)})
     v.seen = {"applicability": _fingerprint([[s, selectors[s], v.object_layers[s]] for s in slots]),
-              "requirement": _fingerprint(v.raw.sentence, v.template_id, v.measurement, v.operator, fmt_num(v.value), v.unit,
-                                          v.severity)}
+              "requirement": _fingerprint(wordings[0] if len(wordings) == 1 else wordings, v.template_id, v.measurement,
+                                          v.operator, fmt_num(v.value), v.unit, v.severity)}
     stored = v.decision.get("confirmed") or {}
     for part in CONFIRM_PARTS:
         if part not in stored:
@@ -394,6 +395,12 @@ def _apply_confirmation(v: CandidateView, ctx: MappingContext) -> None:
             v.confirmed_by = "user"
         elif v.review[part] != "confirmed":
             v.stale.append(part)
+
+
+def _keep_confirmation(v: CandidateView, other: dict) -> None:
+    """Which source of a rule comes first can change: a confirmation given under another source is still compared."""
+    if other.get("confirmed") and "confirmed" not in v.decision:
+        v.decision = {**v.decision, "confirmed": other["confirmed"]}
 
 
 # ---- a set of candidates -----------------------------------------------------------------------------------------------
@@ -424,7 +431,8 @@ def evaluate(records: list[dict], ctx: MappingContext, decisions: dict[str, dict
     for rec in records:
         raw: RawCandidate = rec["raw"]
         if raw.semantic_key in primary:                                 # the same meaning in another document
-            primary[raw.semantic_key].duplicates.append(_source(raw, rec["id"]))
+            primary[raw.semantic_key].duplicates.append(source_of(raw, rec["id"]))
+            _keep_confirmation(primary[raw.semantic_key], decisions.get(rec["id"], {}))
             continue
         view = _assess(rec["id"], raw, ctx, decisions.get(rec["id"], {}), ev)
         primary[raw.semantic_key] = view
@@ -438,8 +446,9 @@ def evaluate(records: list[dict], ctx: MappingContext, decisions: dict[str, dict
         if v.status in (CONFIRMED, NEEDS_REVIEW) and v.value is not None and v.operator and v.template_id:
             sig = (_family(v, ctx), v.operator, fmt_num(v.value), v.unit, v.severity)
             if sig in seen:
-                seen[sig].duplicates.append(_source(v.raw, v.id))
+                seen[sig].duplicates.append(source_of(v.raw, v.id))
                 seen[sig].duplicates.extend(v.duplicates)
+                _keep_confirmation(seen[sig], v.decision)
                 continue
             seen[sig] = v
         merged.append(v)
@@ -457,7 +466,7 @@ def evaluate(records: list[dict], ctx: MappingContext, decisions: dict[str, dict
         chosen_key = group_choices.get(gid)
         has_chosen = any(m.raw.semantic_key == chosen_key for m in members)
         options = [{"id": m.id, "operator": m.operator, "value": m.value, "unit": m.unit, "text": m.requirement,
-                    "semantic_key": m.raw.semantic_key, "source": _source(m.raw, m.id)} for m in members]
+                    "semantic_key": m.raw.semantic_key, "source": source_of(m.raw, m.id)} for m in members]
         for m in members:
             m.conflict_group = gid
             m.conflict_options = options
@@ -495,6 +504,6 @@ def _comparable(v: CandidateView) -> bool:
     return not (blocking & set(v.problems)) and not v.decision.get("disabled")
 
 
-def _source(raw: RawCandidate, cid: str | None = None) -> dict:
+def source_of(raw: RawCandidate, cid: str | None = None) -> dict:
     return {"id": cid, "document_id": raw.document_id, "document": raw.document, "page": raw.page, "line_start": raw.line_start,
             "line_end": raw.line_end, "section": raw.section, "evidence_id": raw.evidence_id, "text": raw.sentence}

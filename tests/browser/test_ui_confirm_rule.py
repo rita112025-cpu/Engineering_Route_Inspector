@@ -104,3 +104,20 @@ def test_a_changed_sentence_asks_for_a_new_confirmation(ui, sample_dxf, tmp_path
     page.wait_for_selector('.rv-card [data-stale="requirement"]')
     assert "內容已變更，請重新確認：要求" in page.inner_text(".rv-card")
     assert errors == [], errors
+
+
+def test_the_panel_shows_the_wording_of_every_source(ui, sample_dxf, tmp_path):
+    folder = tmp_path / "規範"
+    folder.mkdir()
+    (folder / "B.md").write_text(CONFIRMED_ONLY.replace("水平淨距不得", "水平淨距，於室外不得"), encoding="utf-8")
+    page, srv, errors = start(ui, sample_dxf, tmp_path, CONFIRMED_ONLY)
+    page.click("#review-open")
+    page.click('[data-confirm="open"]')
+    assert page.locator(".rv-confirm q").count() == 2
+    text = page.inner_text(".rv-confirm")
+    assert "於室外不得小於 300 mm" in text and "水平淨距不得小於 300 mm" in text and "A.md" in text and "B.md" in text
+    shot(page, "confirm-4-sources")
+    page.check('.rv-confirm input[data-part="requirement"]')
+    page.click('[data-confirm="save"]')
+    wait_head(page, "由你確認的項目：整條要求")
+    assert errors == [], errors

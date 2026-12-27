@@ -93,7 +93,12 @@ def _confirm_view(v: CandidateView) -> dict | None:
     if not v.enabled:
         return None
     selectors = {"subject": v.subject_selector, "target": v.target_selector, "zone": v.zone_selector}
-    return {"parts": {p: {"confirmed": v.review[p] == "confirmed", "stale": p in v.stale, "seen": v.seen[p],
+    sources: dict[str, list[str]] = {}                       # wording -> where it is written
+    for d in (V.source_of(v.raw), *v.duplicates):
+        ref = evidence_ref_text({**d, "filename": d["document"]})
+        sources.setdefault(d["text"], []).append(" / ".join(x for x in (d["section"], ref) if x))
+    return {"sources": [{"text": t, "places": p} for t, p in sources.items()],
+            "parts": {p: {"confirmed": v.review[p] == "confirmed", "stale": p in v.stale, "seen": v.seen[p],
                           "picked": p == "applicability" and v.picked} for p in V.CONFIRM_PARTS},
             "check": MEASUREMENT_ZH.get(v.measurement, v.measurement),
             "objects": [{"label": SLOT_LABEL[s], "name": V.selector_label(selectors[s]), "layers": layers[:MAX_SHOWN_LAYERS],
@@ -193,6 +198,16 @@ def _confirmed(view: CandidateView, body: Any) -> dict:
     return out if any(p in out for p in V.CONFIRM_PARTS) else {}
 
 
+def _forget_confirmation(repo: Repo, pid: str, view: CandidateView) -> None:
+    """Take a confirmation back from every source of the rule, or it would apply again when another one comes first."""
+    ids = {view.id, *(d["id"] for d in view.duplicates)}
+    meanings = {rec["raw"].semantic_key for rec in repo.spec.candidate_records(pid) if rec["id"] in ids}
+    for r in repo.spec.reviews(pid):
+        if r["key"] != view.id and (r["key"] in ids or r["semantic_key"] in meanings) and "confirmed" in r["decision"]:
+            repo.spec.set_review(pid, r["key"], r["semantic_key"],
+                                 {k: d for k, d in r["decision"].items() if k != "confirmed"} or None)
+
+
 def patch_candidate(repo: Repo, pid: str, cid: str, body: Any) -> dict:
     if not isinstance(body, dict) or not body:
         raise bad_request("沒有要修改的內容。")
@@ -275,6 +290,8 @@ def patch_candidate(repo: Repo, pid: str, cid: str, body: Any) -> dict:
             raise bad_request("這條規則沒有與其他規範衝突，不需要選擇。")
         repo.spec.set_review(pid, view.conflict_group, None, {"chosen": sem} if body["choose"] else None)
         repo.audit("spec.choose", pid, {"candidate": cid, "group": view.conflict_group, "chosen": body["choose"]})
+    if body.get("reset") or None in body.get("confirm", {}).values():
+        _forget_confirmation(repo, pid, view)
     if not new and ("confirm" in body or body.get("reset")) and any(
             r["semantic_key"] == sem and r["key"] != cid for r in repo.spec.reviews(pid)):
         new = {"confirmed": {}}          # an empty answer of its own, or the one given before a rescan would apply again
