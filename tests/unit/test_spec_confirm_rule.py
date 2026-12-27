@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.spec_rules import build_rule, candidate_json
+from core.rule_extraction import validator
 from core.rule_extraction.candidate import CONFIRMED, CONFLICTING
 from core.rules.engine import build_context, evaluate_rule
 from core.rules.schema import normalize_rule
@@ -108,3 +109,31 @@ def test_only_a_usable_rule_offers_the_confirmation():
     c = candidate_json(one())["confirm"]
     assert c["check"] == "水平淨距" and [o["layers"] for o in c["objects"]] == [["COMM-CABLE"], ["POWER-CABLE"]]
     assert not any(p["confirmed"] or p["stale"] or p["picked"] for p in c["parts"].values())
+
+
+def test_another_severity_ends_only_the_confirmation_of_the_requirement(monkeypatch):
+    """The sentence decides the severity, so the two change together; here only the severity does."""
+    decision = confirmed(one(), *PARTS)
+    assess = validator._assess
+
+    def as_warning(*args):
+        v = assess(*args)
+        v.severity = "WARNING"
+        return v
+    monkeypatch.setattr(validator, "_assess", as_warning)
+    later = one(decision=decision)
+    assert later.status == CONFIRMED and later.raw.sentence == one().raw.sentence
+    assert state(later) == (True, False) and later.stale == ["requirement"]
+
+
+def test_an_inferred_result_stays_inferred_and_keeps_its_reason(ef):
+    ev = chunk(SENTENCE)
+    ctx = build_context([ef.line("COMM-CABLE", (0, 0), (5000, 0)), ef.line("POWER-CABLE", (0, 250), (5000, 250))],
+                        evidence_by_id={ev.id: ev})
+    ctx.units_assumed = True
+    before, after = (evaluate_rule(normalize_rule(build_rule(v, set())), ctx)[0]
+                     for v in (one(), one(decision=confirmed(one(), *PARTS))))
+    assert before.confidence == after.confidence == "INFERRED" and before.status == after.status
+    reason = "圖面未宣告單位（$INSUNITS），以 mm 推定"
+    assert before.details["confidence_reasons"] == [reason, "比較方向與適用對象仍需人工確認"]
+    assert after.details["confidence_reasons"] == [reason]
